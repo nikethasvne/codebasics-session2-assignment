@@ -1,0 +1,26 @@
+[project]
+name = "codebasics-session2-assignment"
+version = "0.1.0"
+description = "Advanced RAG Builder for CounselBot"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "groq>=1.2.0",
+    "python-dotenv>=1.2.4",
+    "streamlit>=1.50.0",
+    "langchain",
+    "langchain-community",
+    "langchain-groq",
+    "langchain-qdrant",
+    "langchain-core",
+    "langchain-huggingface",
+    "sentence-transformers",
+    "qdrant-client",
+    "fastembed",
+    "docling",
+    "pandas",
+    "requests",
+    "docling-hierarchical-pdf",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.54.0",
+]

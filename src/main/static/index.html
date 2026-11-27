@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CounselBot</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c1915;
+      --muted: #6b6258;
+      --line: #e4dcd2;
+      --paper: #f6f1ea;
+      --card: #fffdf9;
+      --accent: #8c3b2a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Georgia, "Iowan Old Style", serif;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 48px 20px 80px; }
+    h1 { font-weight: 500; font-size: 2rem; margin: 0 0 8px; }
+    p.lead { color: var(--muted); margin: 0 0 28px; }
+    form, .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input, select, textarea, button {
+      font: inherit;
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: white;
+      color: var(--ink);
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    .field { margin-bottom: 14px; }
+    button {
+      width: auto;
+      background: var(--accent);
+      color: white;
+      border: 0;
+      cursor: pointer;
+    }
+    button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .error { color: var(--accent); min-height: 1.2em; }
+    .who { margin: 0 0 16px; color: var(--muted); }
+    .answer { white-space: pre-wrap; line-height: 1.45; }
+    .source {
+      border-top: 1px solid var(--line);
+      margin-top: 12px;
+      padding-top: 12px;
+      font-size: 0.92rem;
+    }
+    .source strong { font-weight: 600; }
+    .hidden { display: none; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CounselBot</h1>
+    <p class="lead">Ask about legal documents, or about the contract and case registers. Answers stay inside your role and matters.</p>
+
+    <form id="login">
+      <div class="field">
+        <label for="username">User id</label>
+        <input id="username" name="username" autocomplete="username" required placeholder="adv.rao">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <p class="lead">Demo password for every seed user is <code>demo@123</code>.</p>
+      <button type="submit">Sign in</button>
+      <p id="login-error" class="error"></p>
+    </form>
+
+    <section id="chat" class="panel hidden">
+      <p id="who" class="who"></p>
+      <div class="field">
+        <label for="mode">What to search</label>
+        <select id="mode">
+          <option value="rerank">Documents, hybrid search then rerank</option>
+          <option value="hybrid">Documents, hybrid search</option>
+          <option value="sql">Contracts and litigation cases</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="question">Question</label>
+        <textarea id="question" placeholder="Project Falcon due diligence, or how many active high-risk contracts are there?"></textarea>
+      </div>
+      <div class="row">
+        <button id="ask" type="button">Ask</button>
+        <button id="logout" class="secondary" type="button">Sign out</button>
+      </div>
+      <p id="ask-error" class="error"></p>
+      <div id="result"></div>
+    </section>
+  </main>
+  <script>
+    const loginForm = document.querySelector("#login");
+    const chat = document.querySelector("#chat");
+    const loginError = document.querySelector("#login-error");
+    const askError = document.querySelector("#ask-error");
+    const result = document.querySelector("#result");
+
+    function token() { return sessionStorage.getItem("counselbot-token"); }
+
+    function showChat(user) {
+      loginForm.classList.add("hidden");
+      chat.classList.remove("hidden");
+      const matters = user.matters.includes("*") ? "all matters" : (user.matters.join(", ") || "no matters");
+      document.querySelector("#who").textContent = `${user.display_name} · ${user.role} · ${matters}`;
+    }
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      loginError.textContent = "";
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.querySelector("#username").value,
+          password: document.querySelector("#password").value,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        loginError.textContent = body.detail || "Sign in failed";
+        return;
+      }
+      sessionStorage.setItem("counselbot-token", body.token);
+      showChat(body);
+    });
+
+    document.querySelector("#logout").addEventListener("click", async () => {
+      await fetch("/api/logout", { method: "POST", headers: { Authorization: `Bearer ${token()}` } });
+      sessionStorage.removeItem("counselbot-token");
+      chat.classList.add("hidden");
+      loginForm.classList.remove("hidden");
+      result.replaceChildren();
+    });
+
+    document.querySelector("#ask").addEventListener("click", async () => {
+      askError.textContent = "";
+      result.textContent = "Searching…";
+      const response = await fetch("/api/ask", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token()}`,
+        },
+        body: JSON.stringify({
+          question: document.querySelector("#question").value,
+          mode: document.querySelector("#mode").value,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        result.replaceChildren();
+        const detail = body.detail;
+        askError.textContent = typeof detail === "string" ? detail : "The question failed";
+        return;
+      }
+      result.replaceChildren();
+      const answer = document.createElement("p");
+      answer.className = "answer";
+      answer.textContent = body.answer;
+      result.append(answer);
+      if (body.sql) {
+        const sql = document.createElement("p");
+        sql.className = "source";
+        sql.textContent = `SQL (${body.row_count} rows): ${body.sql}`;
+        result.append(sql);
+      }
+      for (const source of body.sources || []) {
+        const block = document.createElement("div");
+        block.className = "source";
+        const title = document.createElement("strong");
+        title.textContent = source.source;
+        block.append(title, ` · ${source.roles} · ${source.matter_id}`);
+        const excerpt = document.createElement("div");
+        excerpt.textContent = source.excerpt;
+        block.append(excerpt);
+        result.append(block);
+      }
+    });
+  </script>
+</body>
+</html>
